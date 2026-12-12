@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>MicroCraft — Dual-Ingress Console</title>
+  <title>MicroCraft — Console</title>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link
@@ -25,100 +25,40 @@
       <div class="brand-crumb">
         <h1>MicroCraft</h1>
         <span class="crumb-sep">/</span>
-        <span class="crumb-sub">Voice-to-Order Console</span>
+        <span class="crumb-sub">Console</span>
       </div>
-      <span class="arch-tag">LangGraph · FastMCP · System 1</span>
     </div>
 
     <div class="topbar-actions">
-      <div class="status-cluster">
-        <span id="healthBadge" class="status-pill status-ok"><span class="dot"></span>Checking system...</span>
-        <span id="auditBadge" class="status-pill status-neutral">SHA-256: —</span>
-      </div>
-      <div class="topbar-divider" aria-hidden="true"></div>
-      <button id="pauseToggleBtn" class="btn btn-ghost btn-sm" type="button">
-        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="6" y="4" width="4" height="16"/><rect x="14" y="4" width="4" height="16"/></svg>
-        <span>Pause Writes</span>
-      </button>
-      <button id="verifyAuditBtn" class="btn btn-ghost btn-sm" type="button">
-        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><path d="m9 12 2 2 4-4"/></svg>
-        <span>Verify Ledger</span>
-      </button>
+      <span id="healthBadge" class="status-pill status-neutral"><span class="dot"></span>Connecting...</span>
     </div>
   </header>
 
   <main class="workbench">
-    <!-- COLUMN 1: CUSTOMER SIMULATOR -->
-    <section class="pane pane-chat" aria-label="Customer Simulator">
+    <!-- COLUMN 1: CHAT -->
+    <section class="pane pane-chat" aria-label="Chat">
       <div class="pane-header">
         <div class="pane-title">
           <span class="pane-index">01</span>
-          <h2>Customer Simulator</h2>
+          <h2>Chat</h2>
         </div>
         <button id="newThreadBtn" class="btn btn-ghost btn-xs" type="button">
           <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14"/><path d="M5 12h14"/></svg>
-          <span>New Thread</span>
+          <span>New Chat</span>
         </button>
       </div>
 
       <div class="pane-subbar">
-        <div class="meta-grid">
-          <label class="inline-field">
-            <span>Phone</span>
-            <input id="phoneInput" type="text" value="0790000010" />
-          </label>
-          <label class="inline-field">
-            <span>Customer</span>
-            <input id="nameInput" type="text" value="" placeholder="Asked in chat" />
-          </label>
-        </div>
         <div class="thread-bar">
           <div class="thread-id-wrap">
             <span class="label-muted">Thread</span>
             <code id="threadIdDisplay">—</code>
           </div>
-          <span id="pathBadge" class="tag tag-neutral">READY</span>
-        </div>
-      </div>
-
-      <div class="presets-section">
-        <div class="micro-heading">Quick Scenarios</div>
-        <div class="presets-grid">
-          <button class="preset-chip" data-preset="canonical_voice_order" type="button">
-            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" x2="12" y1="19" y2="22"/></svg>
-            <span>Voice Cake Order</span>
-          </button>
-          <button class="preset-chip" data-preset="fast_inquiry" type="button">
-            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>
-            <span>Fast Inquiry</span>
-          </button>
-          <button class="preset-chip" data-preset="self_correction" type="button">
-            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/></svg>
-            <span>Self-Correction</span>
-          </button>
-          <button class="preset-chip" data-preset="repeat_allergy_edit" type="button">
-            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3Z"/><line x1="12" x2="12" y1="9" y2="13"/><line x1="12" x2="12.01" y1="17" y2="17"/></svg>
-            <span>Allergy Escalation</span>
-          </button>
-          <button class="preset-chip" data-preset="prompt_injection_attack" type="button">
-            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><line x1="12" x2="12" y1="8" y2="12"/><line x1="12" x2="12.01" y1="16" y2="16"/></svg>
-            <span>Prompt Injection</span>
-          </button>
-          <button class="preset-chip" data-preset="owner_ops_command" type="button">
-            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><line x1="8" x2="21" y1="6" y2="6"/><line x1="8" x2="21" y1="12" y2="12"/><line x1="8" x2="21" y1="18" y2="18"/><line x1="3" x2="3.01" y1="6" y2="6"/><line x1="3" x2="3.01" y1="12" y2="12"/><line x1="3" x2="3.01" y1="18" y2="18"/></svg>
-            <span>Owner Ops Query</span>
-          </button>
         </div>
       </div>
 
       <div id="chatLog" class="chat-stream" role="log" aria-live="polite">
-        <div class="empty-state">Send a message or select a scenario above to start a thread.</div>
-      </div>
-
-      <div id="quickFollowupBar" class="followup-bar hidden">
-        <span class="followup-label">Quick reply</span>
-        <button id="quickAbdounBtn" class="btn btn-subtle btn-xs" type="button">Deliver to Abdoun</button>
-        <button id="quickPickupBtn" class="btn btn-ghost btn-xs" type="button">Kitchen Pickup</button>
+        <div class="empty-state">Send a message or record a voice note to start.</div>
       </div>
 
       <form id="messageForm" class="composer-wrap">
@@ -126,24 +66,13 @@
           <textarea
             id="messageInput"
             rows="2"
-            placeholder="Message as customer (Arabic or English)... Enter to send, Shift+Enter for newline"
+            placeholder="Message in Arabic or English... Enter to send, Shift+Enter for newline"
           ></textarea>
           <div class="composer-toolbar">
-            <div class="composer-left">
-              <button id="recordMicBtn" class="btn btn-ghost btn-xs" type="button">
-                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" x2="12" y1="19" y2="22"/></svg>
-                <span>Record</span>
-              </button>
-              <button id="uploadAudioBtn" class="btn btn-ghost btn-xs" type="button">
-                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" x2="12" y1="3" y2="15"/></svg>
-                <span>Upload</span>
-              </button>
-              <input id="audioUploadInput" type="file" accept="audio/*" class="hidden" />
-              <select id="sttProviderSelect" class="stt-select" aria-label="STT Provider">
-                <option value="auto">ElevenLabs → Gemini</option>
-                <option value="gemini">Gemini Direct</option>
-              </select>
-            </div>
+            <button id="recordMicBtn" class="btn btn-ghost btn-xs" type="button">
+              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" x2="12" y1="19" y2="22"/></svg>
+              <span>Record</span>
+            </button>
             <button id="sendMsgBtn" class="btn btn-primary btn-xs" type="submit">
               <span>Send</span>
               <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><line x1="22" x2="11" y1="2" y2="13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/></svg>
@@ -153,106 +82,57 @@
       </form>
     </section>
 
-    <!-- COLUMN 2: LIVE 3-TIER TRACE -->
-    <section class="pane pane-trace" aria-label="Live Agent Trace">
+    <!-- COLUMN 2: TOOL TRACE -->
+    <section class="pane pane-trace" aria-label="Tool Trace">
       <div class="pane-header">
         <div class="pane-title">
           <span class="pane-index">02</span>
-          <h2>3-Tier Execution Trace</h2>
+          <h2>Tool Trace</h2>
         </div>
-        <span id="latencyBadge" class="mono-pill">0.00 ms</span>
+        <span id="latencyBadge" class="mono-pill">0 ms</span>
       </div>
 
-      <div id="traceContainer" class="trace-list">
+      <div class="trace-list">
         <div class="trace-block">
           <div class="trace-block-head">
-            <span class="layer-code">STT</span>
-            <h3>Speech Perception</h3>
-            <span class="layer-meta">Scribe v2 / Fallback</span>
+            <span class="layer-code">TOOLS</span>
+            <h3>Tool Calls</h3>
           </div>
-          <div id="sttBox" class="trace-body muted">Awaiting message or voice input.</div>
-        </div>
-
-        <div class="trace-block">
-          <div class="trace-block-head">
-            <span class="layer-code">TIER 1</span>
-            <h3>System 1 Triage</h3>
-            <span class="layer-meta">Laya / Conformal</span>
-          </div>
-          <div id="s1Box" class="trace-body muted">No classification data yet.</div>
-        </div>
-
-        <div class="trace-block">
-          <div class="trace-block-head">
-            <span class="layer-code">PLAN</span>
-            <h3>Autonomous Planner &amp; Guards</h3>
-          </div>
-          <div id="planBox" class="trace-body muted">No active execution plan.</div>
-        </div>
-
-        <div class="trace-block">
-          <div class="trace-block-head">
-            <span class="layer-code">TIER 2</span>
-            <h3>Deterministic Engine</h3>
-            <span class="layer-meta">Python + Pydantic</span>
-          </div>
-          <div id="detBox" class="trace-body muted">Pricing, deposit, BOM inventory, and oven capacity are computed deterministically with zero LLM authority.</div>
-        </div>
-
-        <div class="trace-block">
-          <div class="trace-block-head">
-            <span class="layer-code">VERIFY</span>
-            <h3>Evidence &amp; Verification</h3>
-          </div>
-          <div id="evidenceBox" class="trace-body muted">Fact ledger, dry-run readiness, and post-execution verification will appear here.</div>
+          <div id="toolsBox" class="trace-body muted">No tools called yet.</div>
         </div>
 
         <div class="trace-block trace-block-last">
           <div class="trace-block-head">
-            <span class="layer-code">GRAPH</span>
-            <h3>LangGraph Steps &amp; SSE Stream</h3>
-            <span class="live-indicator"><span class="live-dot"></span>LIVE</span>
+            <span class="layer-code">QUOTE</span>
+            <h3>Order &amp; Voice Details</h3>
           </div>
-          <div id="stepsBox" class="trace-body muted">No graph execution yet.</div>
-          <div id="sseLiveBox" class="sse-terminal" aria-label="SSE Live Stream"></div>
+          <div id="quoteBox" class="trace-body muted">Deterministic pricing, stock, oven slots, and voice transcripts appear here.</div>
         </div>
       </div>
     </section>
 
-    <!-- COLUMN 3: OWNER HITL & VERIFIED ARTIFACTS -->
-    <section class="pane pane-hitl" aria-label="Owner HITL Approval">
+    <!-- COLUMN 3: OWNER APPROVAL & RECORDS -->
+    <section class="pane pane-hitl" aria-label="Owner Approval">
       <div class="pane-header">
         <div class="pane-title">
           <span class="pane-index">03</span>
-          <h2>Owner Approval (HITL)</h2>
+          <h2>Owner Approval</h2>
         </div>
         <span id="hitlStatusBadge" class="tag tag-neutral">IDLE</span>
       </div>
 
       <div class="hitl-section">
-        <div id="pendingHitlBar" class="pending-bar hidden">
-          <label for="pendingHitlSelect">Pending Queue</label>
-          <select id="pendingHitlSelect"></select>
-        </div>
-
         <div id="hitlCardContainer" class="hitl-card muted">
-          When an order or escalation requires owner sign-off, LangGraph pauses via <code>interrupt()</code> and renders the approval card here.
+          Orders and escalations awaiting owner approval will appear here.
         </div>
       </div>
 
-      <div id="verifiedOutputsBox" class="outputs-section">
-        <div class="outputs-header">
-          <span class="micro-heading">Verified MCP Outputs</span>
-        </div>
-
+      <div class="outputs-section">
         <div id="invoiceLinkBox" class="invoice-row hidden"></div>
 
         <div class="tab-bar" role="tablist">
           <button class="tab-btn active" data-tab="orders" type="button" role="tab" aria-selected="true">Orders</button>
-          <button class="tab-btn" data-tab="calendar" type="button" role="tab" aria-selected="false">Oven</button>
-          <button class="tab-btn" data-tab="telegram" type="button" role="tab" aria-selected="false">Telegram</button>
-          <button class="tab-btn" data-tab="outbox" type="button" role="tab" aria-selected="false">WhatsApp</button>
-          <button class="tab-btn" data-tab="effects" type="button" role="tab" aria-selected="false">Effects</button>
+          <button class="tab-btn" data-tab="oven" type="button" role="tab" aria-selected="false">Oven</button>
         </div>
 
         <div id="recordsContent" class="records-feed">Loading records...</div>

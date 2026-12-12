@@ -1,0 +1,170 @@
+"""Arabic RTL PDF invoice generator (ReportLab + arabic-reshaper + python-bidi)."""
+
+from __future__ import annotations
+
+import threading
+from pathlib import Path
+
+import arabic_reshaper
+from bidi.algorithm import get_display
+from reportlab.lib import colors
+from reportlab.lib.pagesizes import A4
+from reportlab.pdfbase import pdfmetrics
+from reportlab.pdfbase.ttfonts import TTFont
+from reportlab.pdfgen import canvas
+
+from src.models import DeliveryMode, OrderLine, Pricing
+
+_FONT_CANDIDATES = (
+    Path("C:/Windows/Fonts/tahoma.ttf"),
+    Path("C:/Windows/Fonts/ARIALUNI.TTF"),
+    Path("C:/Windows/Fonts/arial.ttf"),
+    Path("/usr/share/fonts/truetype/noto/NotoSansArabic-Regular.ttf"),
+    Path("/usr/share/fonts/truetype/amiri/Amiri-Regular.ttf"),
+    Path("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"),
+)
+
+_FONT_NAME: str | None = None
+_FONT_LOCK = threading.Lock()
+
+
+def _shape_ar(text: str) -> str:
+    return str(get_display(arabic_reshaper.reshape(text))) if text else ""
+
+
+def _ensure_font() -> str:
+    global _FONT_NAME
+    if _FONT_NAME is not None:
+        return _FONT_NAME
+    with _FONT_LOCK:
+        if _FONT_NAME is not None:
+            return _FONT_NAME
+        for path in _FONT_CANDIDATES:
+            if path.exists():
+                pdfmetrics.registerFont(TTFont("MicroCraftArabic", str(path)))
+                _FONT_NAME = "MicroCraftArabic"
+                return _FONT_NAME
+        raise RuntimeError("No Arabic-capable TrueType font found for PDF invoice rendering.")
+
+
+def generate_invoice_pdf(
+    *,
+    output_dir: Path,
+    order_id: str,
+    bakery_name_ar: str,
+    bakery_name_en: str,
+    customer_name: str,
+    customer_ref: str,
+    delivery_mode: DeliveryMode,
+    delivery_zone: str | None,
+    slot_start: str,
+    lines: list[OrderLine],
+    pricing: Pricing,
+    allergy_warning: str | None = None,
+    notes: str | None = None,
+) -> Path:
+    """Render an Arabic RTL PDF invoice and return its file path."""
+    font = _ensure_font()
+    output_dir.mkdir(parents=True, exist_ok=True)
+    safe_id = "".join(c for c in order_id if c.isalnum() or c in "-_")
+    pdf_path = output_dir / f"{safe_id}.pdf"
+
+    c = canvas.Canvas(str(pdf_path), pagesize=A4)
+    width, height = A4
+    margin_x = 45.0
+    right_x = width - margin_x
+
+    # Header
+    c.setFillColor(colors.HexColor("#5B2C16"))
+    c.rect(0, height - 95, width, 95, fill=1, stroke=0)
+    c.setFillColor(colors.white)
+    c.setFont(font, 18)
+    c.drawRightString(right_x, height - 42, _shape_ar(bakery_name_ar))
+    c.setFont(font, 11)
+    c.drawRightString(right_x, height - 65, _shape_ar("فاتورة طلبية معتمدة"))
+    c.drawString(margin_x, height - 42, bakery_name_en)
+    c.drawString(margin_x, height - 65, f"Invoice #{order_id}")
+
+    # Customer metadata
+    y = height - 125
+    c.setFillColor(colors.HexColor("#FAF6F0"))
+    c.setStrokeColor(colors.HexColor("#D8C3A5"))
+    c.roundRect(margin_x, y - 82, width - 2 * margin_x, 86, 6, fill=1, stroke=1)
+    c.setFillColor(colors.HexColor("#2C1E16"))
+    c.setFont(font, 11)
+    c.drawRightString(right_x - 12, y - 16, _shape_ar(f"العميل: {customer_name}"))
+    c.drawRightString(right_x - 12, y - 36, _shape_ar(f"المرجع: {customer_ref}"))
+    mode_ar = "توصيل" if delivery_mode == "delivery" else "استلام من المطبخ"
+    zone_str = delivery_zone or ("طبربور" if delivery_mode == "pickup" else "-")
+    c.drawRightString(right_x - 12, y - 56, _shape_ar(f"التسليم: {mode_ar} ({zone_str})"))
+    slot_disp = slot_start.replace("T", " ")[:16] if "T" in slot_start else slot_start
+    c.drawRightString(right_x - 12, y - 74, _shape_ar(f"الموعد: {slot_disp}"))
+    y -= 108
+
+    if allergy_warning:
+        c.setFillColor(colors.HexColor("#FDECEA"))
+        c.setStrokeColor(colors.HexColor("#C62828"))
+        c.roundRect(margin_x, y - 28, width - 2 * margin_x, 30, 4, fill=1, stroke=1)
+        c.setFillColor(colors.HexColor("#B71C1C"))
+        c.setFont(font, 10)
+        c.drawRightString(right_x - 10, y - 18, _shape_ar(f"تنبيه حساسية: {allergy_warning}"))
+        y -= 44
+
+    # Items header
+    c.setFillColor(colors.HexColor("#8D4925"))
+    c.rect(margin_x, y - 24, width - 2 * margin_x, 24, fill=1, stroke=0)
+    c.setFillColor(colors.white)
+    c.setFont(font, 10)
+    c.drawRightString(right_x - 10, y - 16, _shape_ar("الصنف"))
+    c.drawRightString(margin_x + 210, y - 16, _shape_ar("الكمية"))
+    c.drawRightString(margin_x + 140, y - 16, _shape_ar("السعر"))
+    c.drawRightString(margin_x + 65, y - 16, _shape_ar("الإجمالي"))
+    y -= 32
+
+    c.setFillColor(colors.HexColor("#1E1E1E"))
+    c.setFont(font, 10)
+    for line in lines:
+        c.drawRightString(right_x - 10, y - 12, _shape_ar(line.name_ar[:45]))
+        c.drawRightString(margin_x + 210, y - 12, f"{line.quantity:g}")
+        c.drawRightString(margin_x + 140, y - 12, f"{line.unit_price_jod:.2f}")
+        c.drawRightString(margin_x + 65, y - 12, f"{line.line_total_jod:.2f}")
+        y -= 20
+        if line.inscription:
+            c.setFillColor(colors.HexColor("#5B2C16"))
+            c.setFont(font, 9)
+            c.drawRightString(right_x - 24, y - 10, _shape_ar(f"الكتابة: {line.inscription}"))
+            c.setFillColor(colors.HexColor("#1E1E1E"))
+            c.setFont(font, 10)
+            y -= 18
+        c.setStrokeColor(colors.HexColor("#E5DCD0"))
+        c.line(margin_x, y, right_x, y)
+        y -= 8
+
+    # Totals
+    y -= 16
+    c.setFillColor(colors.HexColor("#FAF6F0"))
+    c.setStrokeColor(colors.HexColor("#D8C3A5"))
+    c.roundRect(margin_x, y - 108, 250, 112, 6, fill=1, stroke=1)
+    c.setFillColor(colors.HexColor("#2C1E16"))
+    c.setFont(font, 10)
+    c.drawRightString(margin_x + 238, y - 18, _shape_ar(f"المجموع الفرعي: {pricing.subtotal_jod:.2f} دينار"))
+    c.drawRightString(margin_x + 238, y - 38, _shape_ar(f"التوصيل: {pricing.delivery_fee_jod:.2f} دينار"))
+    c.setFont(font, 11)
+    c.drawRightString(margin_x + 238, y - 60, _shape_ar(f"الإجمالي: {pricing.total_jod:.2f} دينار"))
+    c.setFillColor(colors.HexColor("#1B5E20"))
+    c.drawRightString(margin_x + 238, y - 80, _shape_ar(f"العربون: {pricing.deposit_required_jod:.2f} دينار"))
+    c.setFillColor(colors.HexColor("#2C1E16"))
+    c.drawRightString(margin_x + 238, y - 100, _shape_ar(f"المتبقي: {pricing.remaining_jod:.2f} دينار"))
+
+    if notes:
+        c.setFont(font, 9.5)
+        c.drawRightString(right_x, y - 22, _shape_ar(f"ملاحظات: {notes[:60]}"))
+
+    c.setFillColor(colors.HexColor("#6D5B4E"))
+    c.setFont(font, 9)
+    c.drawRightString(right_x, 45, _shape_ar("تم إصدار هذه الفاتورة بعد موافقة المالك."))
+    c.drawString(margin_x, 45, "MicroCraft Bakery")
+
+    c.showPage()
+    c.save()
+    return pdf_path

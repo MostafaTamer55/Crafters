@@ -6,7 +6,6 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 
 WORKDIR /app
 
-# Install Arabic TrueType fonts for ReportLab RTL PDF invoices and curl for healthchecks
 RUN apt-get update && apt-get install -y --no-install-recommends \
     fonts-hosny-amiri \
     fonts-dejavu-core \
@@ -14,15 +13,10 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     && rm -rf /var/lib/apt/lists/*
 
 COPY pyproject.toml README.md ./
-COPY contracts ./contracts
 COPY src ./src
 COPY data ./data
-COPY samples ./samples
-COPY scripts ./scripts
-COPY evals ./evals
 
 RUN pip install --upgrade pip && pip install .
-
 RUN mkdir -p /app/data/runtime/invoices
 
 EXPOSE 8000
