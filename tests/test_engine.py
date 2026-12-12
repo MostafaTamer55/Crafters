@@ -30,7 +30,10 @@ def test_arabic_normalization_and_menu_search() -> None:
     cat = _load_catalog()
 
     full = cat.search_menu("")
-    assert len(full) >= 20
+    assert len(full) == 26
+    assert all(i.category not in {"savory_bakery", "savory_kitchen"} for i in full)
+    assert cat.resolve_item("MANSAF-JAMEED-6") is None
+    assert cat.resolve_item("SOURDOUGH-LOAF") is None
 
     choc = cat.resolve_item("CAKE-CHOC-20")
     assert choc is not None and choc.price_jod == 32.0
