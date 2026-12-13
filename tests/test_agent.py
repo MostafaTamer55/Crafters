@@ -198,6 +198,9 @@ async def test_order_hitl_atomic_approve_and_replay_protection(tmp_path: Path) -
     assert agent.store.get_inventory()["ING-14"] < stock_before
     pdf = settings.invoice_dir_path / f"{turn.approval_card.approval_id}.pdf"
     assert pdf.exists() and pdf.read_bytes().startswith(b"%PDF")
+    # The PDF is also persisted in the database so serverless hosts can serve it.
+    stored = agent.store.get_invoice_pdf(turn.approval_card.approval_id)
+    assert stored is not None and stored.startswith(b"%PDF")
 
     # Replay-safe atomic CAS: deciding again raises ValueError
     with pytest.raises(ValueError, match="already approved"):

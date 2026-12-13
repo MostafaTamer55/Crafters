@@ -1,14 +1,14 @@
-"""Single SQLite WAL persistence layer for MicroCraft."""
+"""Persistence layer for MicroCraft: SQLite locally, Postgres (Supabase) via DATABASE_URL."""
 
 from __future__ import annotations
 
 import contextlib
 import json
-import sqlite3
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
+from src.db import Database
 from src.models import ApprovalCard, ApprovalStatus, OrderLine, Pricing
 
 
@@ -16,117 +16,149 @@ def _now_iso() -> str:
     return datetime.now(UTC).isoformat()
 
 
-class Store:
-    """Minimal SQLite WAL store for conversations, inventory, orders, oven slots, and HITL approvals."""
+_SCHEMA = """
+CREATE TABLE IF NOT EXISTS messages (
+    id {AUTO_PK},
+    thread_id TEXT NOT NULL,
+    role TEXT NOT NULL,
+    content TEXT NOT NULL,
+    created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_messages_thread
+    ON messages(thread_id, id DESC);
 
-    def __init__(self, db_path: str | Path, bom_path: str | Path | None = None) -> None:
+CREATE TABLE IF NOT EXISTS inventory (
+    ingredient_id TEXT PRIMARY KEY,
+    name_ar TEXT NOT NULL,
+    name_en TEXT NOT NULL,
+    unit TEXT NOT NULL,
+    available_qty DOUBLE PRECISION NOT NULL,
+    reorder_threshold DOUBLE PRECISION NOT NULL,
+    unit_cost_jod DOUBLE PRECISION NOT NULL,
+    updated_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS orders (
+    order_id TEXT PRIMARY KEY,
+    thread_id TEXT NOT NULL,
+    customer_ref TEXT NOT NULL,
+    customer_name TEXT NOT NULL,
+    status TEXT NOT NULL,
+    delivery_mode TEXT NOT NULL,
+    delivery_zone TEXT,
+    delivery_address TEXT,
+    slot_start TEXT,
+    slot_end TEXT,
+    lines_json TEXT NOT NULL,
+    pricing_json TEXT NOT NULL,
+    allergy_warning TEXT,
+    notes TEXT,
+    invoice_path TEXT,
+    created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_orders_customer
+    ON orders(customer_ref, created_at DESC);
+
+CREATE TABLE IF NOT EXISTS oven_bookings (
+    event_id TEXT PRIMARY KEY,
+    order_id TEXT NOT NULL,
+    customer_name TEXT NOT NULL,
+    slot_start TEXT NOT NULL,
+    slot_end TEXT NOT NULL,
+    required_units INTEGER NOT NULL,
+    summary TEXT NOT NULL,
+    status TEXT NOT NULL DEFAULT 'confirmed',
+    created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_oven_active
+    ON oven_bookings(slot_start, status);
+
+CREATE TABLE IF NOT EXISTS approvals (
+    approval_id TEXT PRIMARY KEY,
+    thread_id TEXT NOT NULL,
+    status TEXT NOT NULL,
+    card_json TEXT NOT NULL,
+    owner_chat_id TEXT,
+    owner_message_id TEXT,
+    decided_by TEXT,
+    decision_reason TEXT,
+    created_at TEXT NOT NULL,
+    decided_at TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_approvals_status
+    ON approvals(status, created_at DESC);
+
+CREATE TABLE IF NOT EXISTS telegram_updates (
+    update_id BIGINT PRIMARY KEY,
+    processed_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS telegram_chats (
+    thread_id TEXT PRIMARY KEY,
+    chat_id TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS thread_quotes (
+    thread_id TEXT PRIMARY KEY,
+    quote_json TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS invoices (
+    order_id TEXT PRIMARY KEY,
+    pdf {BLOB} NOT NULL,
+    created_at TEXT NOT NULL
+);
+"""
+
+# Supabase exposes `public` tables through its Data API. Row Level Security with no policies
+# blocks the public anon key; the server connects with the database role, which is unaffected.
+_RLS = """
+ALTER TABLE messages ENABLE ROW LEVEL SECURITY;
+ALTER TABLE inventory ENABLE ROW LEVEL SECURITY;
+ALTER TABLE orders ENABLE ROW LEVEL SECURITY;
+ALTER TABLE oven_bookings ENABLE ROW LEVEL SECURITY;
+ALTER TABLE approvals ENABLE ROW LEVEL SECURITY;
+ALTER TABLE telegram_updates ENABLE ROW LEVEL SECURITY;
+ALTER TABLE telegram_chats ENABLE ROW LEVEL SECURITY;
+ALTER TABLE thread_quotes ENABLE ROW LEVEL SECURITY;
+ALTER TABLE invoices ENABLE ROW LEVEL SECURITY;
+"""
+
+
+class Store:
+    """Store for conversations, inventory, orders, oven slots, invoices, and HITL approvals."""
+
+    def __init__(
+        self,
+        db_path: str | Path,
+        bom_path: str | Path | None = None,
+        *,
+        database_url: str = "",
+    ) -> None:
         self.db_path = Path(db_path)
-        self.db_path.parent.mkdir(parents=True, exist_ok=True)
+        self.db = Database(sqlite_path=self.db_path, database_url=database_url)
         self._init_schema()
         if bom_path is not None:
             self.seed_inventory_if_empty(Path(bom_path))
 
-    def _connect(self) -> sqlite3.Connection:
-        conn = sqlite3.connect(str(self.db_path), timeout=30.0)
-        conn.row_factory = sqlite3.Row
-        conn.execute("PRAGMA journal_mode=WAL;")
-        conn.execute("PRAGMA synchronous=NORMAL;")
-        conn.execute("PRAGMA busy_timeout=30000;")
-        return conn
+    def _connect(self) -> Any:
+        return self.db.connect()
 
     def _init_schema(self) -> None:
+        script = _SCHEMA.replace(
+            "{AUTO_PK}",
+            "BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY"
+            if self.db.is_postgres
+            else "INTEGER PRIMARY KEY AUTOINCREMENT",
+        ).replace("{BLOB}", "BYTEA" if self.db.is_postgres else "BLOB")
+        if self.db.is_postgres:
+            # Serialise concurrent cold starts, and keep the Supabase Data API (anon key) out.
+            script = "SELECT pg_advisory_xact_lock(727274);\n" + script + _RLS
         with contextlib.closing(self._connect()) as conn, conn:
-            conn.executescript(
-                """
-                CREATE TABLE IF NOT EXISTS messages (
-                    id INTEGER PRIMARY KEY AUTOINCREMENT,
-                    thread_id TEXT NOT NULL,
-                    role TEXT NOT NULL,
-                    content TEXT NOT NULL,
-                    created_at TEXT NOT NULL
-                );
-                CREATE INDEX IF NOT EXISTS idx_messages_thread
-                    ON messages(thread_id, id DESC);
+            conn.executescript(script)
 
-                CREATE TABLE IF NOT EXISTS inventory (
-                    ingredient_id TEXT PRIMARY KEY,
-                    name_ar TEXT NOT NULL,
-                    name_en TEXT NOT NULL,
-                    unit TEXT NOT NULL,
-                    available_qty REAL NOT NULL,
-                    reorder_threshold REAL NOT NULL,
-                    unit_cost_jod REAL NOT NULL,
-                    updated_at TEXT NOT NULL
-                );
-
-                CREATE TABLE IF NOT EXISTS orders (
-                    order_id TEXT PRIMARY KEY,
-                    thread_id TEXT NOT NULL,
-                    customer_ref TEXT NOT NULL,
-                    customer_name TEXT NOT NULL,
-                    status TEXT NOT NULL,
-                    delivery_mode TEXT NOT NULL,
-                    delivery_zone TEXT,
-                    delivery_address TEXT,
-                    slot_start TEXT,
-                    slot_end TEXT,
-                    lines_json TEXT NOT NULL,
-                    pricing_json TEXT NOT NULL,
-                    allergy_warning TEXT,
-                    notes TEXT,
-                    invoice_path TEXT,
-                    created_at TEXT NOT NULL
-                );
-                CREATE INDEX IF NOT EXISTS idx_orders_customer
-                    ON orders(customer_ref, created_at DESC);
-
-                CREATE TABLE IF NOT EXISTS oven_bookings (
-                    event_id TEXT PRIMARY KEY,
-                    order_id TEXT NOT NULL,
-                    customer_name TEXT NOT NULL,
-                    slot_start TEXT NOT NULL,
-                    slot_end TEXT NOT NULL,
-                    required_units INTEGER NOT NULL,
-                    summary TEXT NOT NULL,
-                    status TEXT NOT NULL DEFAULT 'confirmed',
-                    created_at TEXT NOT NULL
-                );
-                CREATE INDEX IF NOT EXISTS idx_oven_active
-                    ON oven_bookings(slot_start, status);
-
-                CREATE TABLE IF NOT EXISTS approvals (
-                    approval_id TEXT PRIMARY KEY,
-                    thread_id TEXT NOT NULL,
-                    status TEXT NOT NULL,
-                    card_json TEXT NOT NULL,
-                    owner_chat_id TEXT,
-                    owner_message_id TEXT,
-                    decided_by TEXT,
-                    decision_reason TEXT,
-                    created_at TEXT NOT NULL,
-                    decided_at TEXT
-                );
-                CREATE INDEX IF NOT EXISTS idx_approvals_status
-                    ON approvals(status, created_at DESC);
-
-                CREATE TABLE IF NOT EXISTS telegram_updates (
-                    update_id INTEGER PRIMARY KEY,
-                    processed_at TEXT NOT NULL
-                );
-
-                CREATE TABLE IF NOT EXISTS telegram_chats (
-                    thread_id TEXT PRIMARY KEY,
-                    chat_id TEXT NOT NULL,
-                    updated_at TEXT NOT NULL
-                );
-
-                CREATE TABLE IF NOT EXISTS thread_quotes (
-                    thread_id TEXT PRIMARY KEY,
-                    quote_json TEXT NOT NULL,
-                    updated_at TEXT NOT NULL
-                );
-                """
-            )
 
     # --- Conversation History ---
 
@@ -163,8 +195,10 @@ class Store:
         with contextlib.closing(self._connect()) as conn, conn:
             conn.execute(
                 """
-                INSERT OR REPLACE INTO thread_quotes (thread_id, quote_json, updated_at)
+                INSERT INTO thread_quotes (thread_id, quote_json, updated_at)
                 VALUES (?, ?, ?)
+                ON CONFLICT (thread_id) DO UPDATE SET
+                    quote_json = excluded.quote_json, updated_at = excluded.updated_at
                 """,
                 (thread_id, json.dumps(quote, ensure_ascii=False), _now_iso()),
             )
@@ -220,14 +254,21 @@ class Store:
         if not deltas:
             return
         now = _now_iso()
+        if self.db.is_postgres:
+            deduct_sql = (
+                "UPDATE inventory SET available_qty = "
+                "GREATEST(0.0, ROUND((available_qty - ?)::numeric, 3)), updated_at = ? "
+                "WHERE ingredient_id = ?"
+            )
+        else:
+            deduct_sql = (
+                "UPDATE inventory SET available_qty = MAX(0.0, ROUND(available_qty - ?, 3)), "
+                "updated_at = ? WHERE ingredient_id = ?"
+            )
         with contextlib.closing(self._connect()) as conn, conn:
             for ing_id, qty in deltas.items():
                 conn.execute(
-                    """
-                    UPDATE inventory
-                    SET available_qty = MAX(0.0, ROUND(available_qty - ?, 3)), updated_at = ?
-                    WHERE ingredient_id = ?
-                    """,
+                    deduct_sql,
                     (float(qty), now, ing_id),
                 )
 
@@ -258,12 +299,21 @@ class Store:
         with contextlib.closing(self._connect()) as conn, conn:
             conn.execute(
                 """
-                INSERT OR REPLACE INTO orders (
+                INSERT INTO orders (
                     order_id, thread_id, customer_ref, customer_name, status,
                     delivery_mode, delivery_zone, delivery_address,
                     slot_start, slot_end, lines_json, pricing_json,
                     allergy_warning, notes, invoice_path, created_at
                 ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ON CONFLICT (order_id) DO UPDATE SET
+                    thread_id = excluded.thread_id, customer_ref = excluded.customer_ref,
+                    customer_name = excluded.customer_name, status = excluded.status,
+                    delivery_mode = excluded.delivery_mode, delivery_zone = excluded.delivery_zone,
+                    delivery_address = excluded.delivery_address, slot_start = excluded.slot_start,
+                    slot_end = excluded.slot_end, lines_json = excluded.lines_json,
+                    pricing_json = excluded.pricing_json,
+                    allergy_warning = excluded.allergy_warning, notes = excluded.notes,
+                    invoice_path = excluded.invoice_path, created_at = excluded.created_at
                 """,
                 (
                     order_id,
@@ -305,7 +355,7 @@ class Store:
         }
 
     @staticmethod
-    def _decode_order(row: sqlite3.Row) -> dict[str, Any]:
+    def _decode_order(row: Any) -> dict[str, Any]:
         d = dict(row)
         d["lines"] = json.loads(d.pop("lines_json"))
         d["pricing"] = json.loads(d.pop("pricing_json"))
@@ -359,10 +409,15 @@ class Store:
         with contextlib.closing(self._connect()) as conn, conn:
             conn.execute(
                 """
-                INSERT OR REPLACE INTO oven_bookings (
+                INSERT INTO oven_bookings (
                     event_id, order_id, customer_name, slot_start, slot_end,
                     required_units, summary, status, created_at
                 ) VALUES (?, ?, ?, ?, ?, ?, ?, 'confirmed', ?)
+                ON CONFLICT (event_id) DO UPDATE SET
+                    order_id = excluded.order_id, customer_name = excluded.customer_name,
+                    slot_start = excluded.slot_start, slot_end = excluded.slot_end,
+                    required_units = excluded.required_units, summary = excluded.summary,
+                    status = 'confirmed', created_at = excluded.created_at
                 """,
                 (event_id, order_id, customer_name, slot_start, slot_end, required_units, summary, now),
             )
@@ -480,7 +535,8 @@ class Store:
         """Return True on first sight of update_id, False on duplicates."""
         with contextlib.closing(self._connect()) as conn, conn:
             cur = conn.execute(
-                "INSERT OR IGNORE INTO telegram_updates (update_id, processed_at) VALUES (?, ?)",
+                "INSERT INTO telegram_updates (update_id, processed_at) VALUES (?, ?) "
+                "ON CONFLICT (update_id) DO NOTHING",
                 (update_id, _now_iso()),
             )
             return cur.rowcount == 1
@@ -489,8 +545,10 @@ class Store:
         with contextlib.closing(self._connect()) as conn, conn:
             conn.execute(
                 """
-                INSERT OR REPLACE INTO telegram_chats (thread_id, chat_id, updated_at)
+                INSERT INTO telegram_chats (thread_id, chat_id, updated_at)
                 VALUES (?, ?, ?)
+                ON CONFLICT (thread_id) DO UPDATE SET
+                    chat_id = excluded.chat_id, updated_at = excluded.updated_at
                 """,
                 (thread_id, chat_id, _now_iso()),
             )
@@ -501,3 +559,21 @@ class Store:
                 "SELECT chat_id FROM telegram_chats WHERE thread_id = ?", (thread_id,)
             ).fetchone()
         return str(row["chat_id"]) if row else None
+
+    # --- Invoices (PDF bytes live in the database so serverless hosts need no disk) ---
+
+    def save_invoice_pdf(self, order_id: str, pdf: bytes) -> None:
+        with contextlib.closing(self._connect()) as conn, conn:
+            conn.execute(
+                """
+                INSERT INTO invoices (order_id, pdf, created_at) VALUES (?, ?, ?)
+                ON CONFLICT (order_id) DO UPDATE SET
+                    pdf = excluded.pdf, created_at = excluded.created_at
+                """,
+                (order_id, pdf, _now_iso()),
+            )
+
+    def get_invoice_pdf(self, order_id: str) -> bytes | None:
+        with contextlib.closing(self._connect()) as conn:
+            row = conn.execute("SELECT pdf FROM invoices WHERE order_id = ?", (order_id,)).fetchone()
+        return bytes(row["pdf"]) if row else None

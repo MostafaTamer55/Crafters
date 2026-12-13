@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import os
+import tempfile
 from functools import lru_cache
 from pathlib import Path
 
@@ -24,7 +26,10 @@ class Settings(BaseSettings):
     app_port: int = Field(default=8000)
     log_level: str = Field(default="INFO")
 
+    # Postgres (Supabase) connection string. When empty, a local SQLite file is used instead.
+    database_url: str = Field(default="")
     sqlite_db_path: str = Field(default="data/runtime/microcraft.db")
+    # Generated PDFs are also stored in the database; this folder is just scratch space.
     invoice_output_dir: str = Field(default="data/runtime/invoices")
     menu_catalog_path: str = Field(default="data/menu_catalog.json")
     recipes_bom_path: str = Field(default="data/recipes_bom.json")
@@ -83,6 +88,8 @@ class Settings(BaseSettings):
 
     @property
     def invoice_dir_path(self) -> Path:
+        if self.serverless:
+            return Path(tempfile.gettempdir()) / "microcraft-invoices"
         return self.resolve_path(self.invoice_output_dir)
 
     @property
@@ -125,8 +132,19 @@ class Settings(BaseSettings):
             self.llm_model.strip(),
         )
 
+    @property
+    def serverless(self) -> bool:
+        """True on Vercel: read-only disk (except /tmp), no background tasks, webhook only."""
+        return bool(os.environ.get("VERCEL"))
+
     def ensure_runtime_dirs(self) -> None:
-        self.sqlite_db_file.parent.mkdir(parents=True, exist_ok=True)
+        if self.serverless and not self.database_url.strip():
+            raise RuntimeError(
+                "DATABASE_URL is required on Vercel (the disk is read-only). "
+                "Set it to your Supabase connection string."
+            )
+        if not self.database_url.strip():
+            self.sqlite_db_file.parent.mkdir(parents=True, exist_ok=True)
         self.invoice_dir_path.mkdir(parents=True, exist_ok=True)
 
 

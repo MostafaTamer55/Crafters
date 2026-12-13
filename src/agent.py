@@ -79,6 +79,7 @@ class MicroCraftAgent:
         self.store = Store(
             settings.sqlite_db_file,
             bom_path=settings.resolve_path(settings.recipes_bom_path),
+            database_url=settings.database_url,
         )
         self.llm = llm or LLMClient(settings)
         self.stt = stt or STTClient(settings)
@@ -292,6 +293,7 @@ class MicroCraftAgent:
                     allergy_warning=card.allergy_warning,
                     notes=card.notes,
                 )
+                self.store.save_invoice_pdf(card.approval_id, pdf_path.read_bytes())
                 order_record = self.store.save_order(
                     order_id=card.approval_id,
                     thread_id=card.thread_id,

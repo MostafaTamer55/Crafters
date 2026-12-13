@@ -15,7 +15,10 @@ from reportlab.pdfgen import canvas
 
 from src.models import DeliveryMode, OrderLine, Pricing
 
+_BUNDLED_FONT = Path(__file__).resolve().parent.parent / "data" / "fonts" / "NotoSansArabic-Regular.ttf"
+
 _FONT_CANDIDATES = (
+    _BUNDLED_FONT,  # ships with the repo, so serverless hosts (no system fonts) work too
     Path("C:/Windows/Fonts/tahoma.ttf"),
     Path("C:/Windows/Fonts/ARIALUNI.TTF"),
     Path("C:/Windows/Fonts/arial.ttf"),

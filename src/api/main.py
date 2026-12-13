@@ -5,6 +5,7 @@ from __future__ import annotations
 import hmac
 import json
 import logging
+import threading
 import uuid
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -12,11 +13,13 @@ from typing import Annotated, Any, Literal
 
 import httpx
 from fastapi import FastAPI, File, Form, HTTPException, Request, UploadFile
-from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse
+from fastapi.concurrency import run_in_threadpool
+from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
 from src.agent import MicroCraftAgent
+from src.api.dashboard import build_router as build_dashboard_router
 from src.config import Settings, get_settings
 from src.llm import LLMClient, LLMError
 from src.stt import STTClient, STTError
@@ -24,6 +27,7 @@ from src.telegram import TelegramBot, TelegramError
 
 logger = logging.getLogger(__name__)
 STATIC_CONSOLE_DIR = Path(__file__).resolve().parent / "static" / "console"
+WEB_DIST_DIR = Path(__file__).resolve().parents[2] / "web" / "dist"
 
 
 class ChatRequest(BaseModel):
@@ -48,16 +52,38 @@ def create_app(
     """Create a configured FastAPI application instance."""
     settings = settings_override or get_settings()
 
+    runtime_lock = threading.Lock()
+
+    def ensure_runtime(application: FastAPI) -> None:
+        """Build agent + Telegram bot once. Called from lifespan and, lazily, per request.
+
+        Serverless hosts (Vercel) may skip ASGI lifespan events, so requests must be able to
+        initialise the runtime themselves.
+        """
+        if getattr(application.state, "agent", None) is not None:
+            return
+        with runtime_lock:
+            if getattr(application.state, "agent", None) is not None:
+                return
+            agent = MicroCraftAgent(
+                settings,
+                llm=LLMClient(settings, transport=llm_transport),
+                stt=STTClient(settings, transport=stt_transport),
+            )
+            application.state.settings = settings
+            application.state.telegram_bot = TelegramBot(
+                agent, settings, transport=telegram_transport
+            )
+            application.state.agent = agent
+
     @asynccontextmanager
     async def lifespan(application: FastAPI):
-        agent = MicroCraftAgent(
-            settings,
-            llm=LLMClient(settings, transport=llm_transport),
-            stt=STTClient(settings, transport=stt_transport),
-        )
-        tg_bot = TelegramBot(agent, settings, transport=telegram_transport)
+        await run_in_threadpool(ensure_runtime, application)
+        tg_bot: TelegramBot = application.state.telegram_bot
 
-        if enable_telegram_poller and tg_bot.client.configured:
+        # Long polling and boot-time webhook registration only make sense on a long-lived
+        # server; on Vercel the webhook is registered once with scripts/set_webhook.py.
+        if enable_telegram_poller and tg_bot.client.configured and not settings.serverless:
             if settings.telegram_mode.lower() == "webhook":
                 if settings.telegram_webhook_url.strip() and settings.telegram_webhook_secret.strip():
                     await tg_bot.client.set_webhook(
@@ -66,10 +92,6 @@ def create_app(
                     )
             else:
                 await tg_bot.start_polling()
-
-        application.state.settings = settings
-        application.state.agent = agent
-        application.state.telegram_bot = tg_bot
         try:
             yield
         finally:
@@ -82,12 +104,38 @@ def create_app(
         lifespan=lifespan,
     )
 
+    @application.middleware("http")
+    async def lazy_runtime(request: Request, call_next):  # type: ignore[no-untyped-def]
+        if getattr(request.app.state, "agent", None) is None:
+            await run_in_threadpool(ensure_runtime, request.app)
+        return await call_next(request)
+
     if STATIC_CONSOLE_DIR.exists():
         application.mount(
             "/static/console",
             StaticFiles(directory=str(STATIC_CONSOLE_DIR)),
             name="console-static",
         )
+
+    application.include_router(build_dashboard_router(settings.timezone))
+
+    if (WEB_DIST_DIR / "index.html").exists():
+        # Built dashboard SPA (cd web && npm run build). Console stays at /console.
+        if (WEB_DIST_DIR / "assets").exists():
+            application.mount(
+                "/assets", StaticFiles(directory=str(WEB_DIST_DIR / "assets")), name="web-assets"
+            )
+
+        def _spa(request_path: str) -> FileResponse:
+            candidate = (WEB_DIST_DIR / request_path).resolve()
+            if candidate.is_file() and WEB_DIST_DIR.resolve() in candidate.parents:
+                return FileResponse(str(candidate))
+            return FileResponse(str(WEB_DIST_DIR / "index.html"), headers={"Cache-Control": "no-store"})
+
+        @application.get("/app", include_in_schema=False)
+        @application.get("/app/{path:path}", include_in_schema=False)
+        async def web_app(path: str = "") -> FileResponse:
+            return _spa(path)
 
     def _agent(req: Request) -> MicroCraftAgent:
         return req.app.state.agent
@@ -193,10 +241,15 @@ def create_app(
         return _agent(request).store.list_oven_bookings()
 
     @application.get("/api/invoices/{filename}")
-    async def download_invoice(filename: str) -> FileResponse:
+    async def download_invoice(filename: str, request: Request) -> Response:
         safe = Path(filename).name
         if not safe.endswith(".pdf"):
             raise HTTPException(status_code=400, detail="Invalid filename")
+        headers = {"Content-Disposition": f'attachment; filename="{safe}"'}
+        # PDFs live in the database (works on serverless); old local files are a fallback.
+        data = await run_in_threadpool(_agent(request).store.get_invoice_pdf, safe[:-4])
+        if data is not None:
+            return Response(content=data, media_type="application/pdf", headers=headers)
         pdf = settings.invoice_dir_path / safe
         if not pdf.exists():
             raise HTTPException(status_code=404, detail="Invoice not found")

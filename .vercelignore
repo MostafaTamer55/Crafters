@@ -1,0 +1,11 @@
+.env
+.env.*
+.venv
+venv
+__pycache__
+*.patch
+my-local-changes-*.patch
+data/runtime
+web/node_modules
+web/dist
+tests

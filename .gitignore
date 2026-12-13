@@ -52,3 +52,8 @@ data/runtime/
 .idea/
 .DS_Store
 Thumbs.db
+
+# Dashboard frontend source (root rule "lib/" would otherwise hide web/src/lib)
+!web/src/lib/
+
+_env*
