@@ -33,7 +33,7 @@ export default function TryIt() {
       if (echo === undefined && r.transcript) push({ from: 'me', text: r.transcript, voice: true });
       push({ from: 'bot', text: r.reply, card: !!r.approval_card });
     } catch (e) {
-      setError(e instanceof ApiError && e.status === 502 ? t('try.err502') : t('err.generic'));
+      setError(e instanceof ApiError && e.status === 502 ? `${t('try.err502')}\n${e.code.slice(0, 240)}` : t('err.generic'));
     } finally {
       setBusy(false);
     }
@@ -109,7 +109,7 @@ export default function TryIt() {
         <div ref={end} />
       </div>
 
-      {error && <p role="alert" className="border-t border-bad/20 bg-bad-bg px-5 py-2.5 text-sm text-bad">{error}</p>}
+      {error && <p role="alert" className="whitespace-pre-line border-t border-bad/20 bg-bad-bg px-5 py-2.5 text-sm text-bad">{error}</p>}
       <form onSubmit={send} className="flex items-center gap-2 border-t border-line p-3">
         <button type="button" onClick={toggleMic} disabled={busy} className={`grid size-12 shrink-0 place-items-center rounded-xl ${rec ? 'bg-bad text-white' : 'bg-cream-2 text-ink hover:bg-line'}`} aria-label={rec ? t('try.stop') : t('try.record')} aria-pressed={rec} style={rec ? { animation: 'pulse-ring 1.4s infinite' } : undefined}>
           {rec ? <Square size={18} /> : <Mic size={20} />}
